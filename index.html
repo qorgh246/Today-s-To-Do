@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#7cc4f2">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<title>오늘의 투두</title>
+<style>
+  :root {
+    --bg: #eef7fd; --card: #ffffff; --text: #2b3a4a; --muted: #7b8fa3;
+    --primary: #4ba3e3; --primary-soft: #dcefFc; --line: #d5e6f3;
+    --star: #f5b83d; --star-soft: #fff4d6; --danger: #e5707a;
+  }
+  [data-theme="dark"] {
+    --bg: #22344a; --card: #2d435c; --text: #e8f2fa; --muted: #9db4c9;
+    --primary: #7cc4f2; --primary-soft: #36516d; --line: #3f5a76;
+    --star: #f7c85a; --star-soft: #4a4a3a; --danger: #f08a93;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; justify-content: center;
+    background: var(--bg); color: var(--text); transition: background .3s;
+    font-family: -apple-system, "Pretendard", "Malgun Gothic", sans-serif;
+  }
+  .app { width: 100%; max-width: 480px; padding: 20px 16px 50px; }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  h1 { margin: 0; font-size: 24px; }
+  .icons { display: flex; gap: 6px; }
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line);
+    background: var(--card); font-size: 17px; cursor: pointer;
+  }
+  .datebar {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: 16px 0 12px; background: var(--card); border-radius: 14px;
+    padding: 8px 10px; box-shadow: 0 2px 8px rgba(75,163,227,.12);
+  }
+  .datebar button {
+    border: 0; background: var(--primary-soft); color: var(--primary);
+    width: 34px; height: 34px; border-radius: 10px; font-size: 16px; cursor: pointer;
+  }
+  .datebar .mid { text-align: center; cursor: pointer; }
+  .datebar .mid b { display: block; font-size: 16px; }
+  .datebar .mid small { color: var(--primary); font-size: 12px; }
+  .progress { height: 9px; background: var(--line); border-radius: 99px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: linear-gradient(90deg, #8fd0f7, #4ba3e3); transition: width .3s; }
+  .count { margin: 6px 0 14px; font-size: 13px; color: var(--muted); }
+
+  .addbox { background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 14px;
+    box-shadow: 0 2px 8px rgba(75,163,227,.12); }
+  .addbox input[type=text] {
+    width: 100%; padding: 11px 12px; font-size: 16px; border: 1px solid var(--line);
+    border-radius: 10px; outline: none; background: var(--bg); color: var(--text);
+  }
+  .addbox input[type=text]:focus { border-color: var(--primary); }
+  .opts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .opts input, .opts select {
+    flex: 1; min-width: 90px; padding: 9px 8px; font-size: 14px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--bg); color: var(--text);
+  }
+  .addbtn {
+    width: 100%; margin-top: 10px; padding: 11px; border: 0; border-radius: 10px;
+    background: var(--primary); color: #fff; font-size: 16px; cursor: pointer;
+  }
+  .filters { display: flex; gap: 6px; margin-bottom: 10px; }
+  .filters button {
+    padding: 6px 14px; border: 1px solid var(--line); border-radius: 99px;
+    background: var(--card); font-size: 13px; cursor: pointer; color: var(--muted);
+  }
+  .filters button.on { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; align-items: center; gap: 10px; padding: 12px;
+    background: var(--card); border-radius: 12px; margin-bottom: 8px;
+    box-shadow: 0 1px 4px rgba(75,163,227,.1);
+  }
+  li.star { border-left: 4px solid var(--star); }
+  li input[type=checkbox] { width: 21px; height: 21px; accent-color: var(--primary); cursor: pointer; flex-shrink: 0; }
+  .txt { flex: 1; min-width: 0; }
+  .txt span { display: block; font-size: 16px; word-break: break-all; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .meta .t { background: var(--primary-soft); color: var(--primary); padding: 1px 7px; border-radius: 99px; margin-right: 4px; }
+  li.done .txt span { text-decoration: line-through; color: var(--muted); }
+  .starbtn, .del { border: 0; background: none; font-size: 19px; cursor: pointer; color: var(--line); }
+  .starbtn.on { color: var(--star); }
+  .del { color: var(--muted); }
+  .del:hover { color: var(--danger); }
+  .empty { text-align: center; color: var(--muted); padding: 28px 0; font-size: 14px; }
+  .clear { margin-top: 8px; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+
+  details { margin-top: 18px; background: var(--card); border-radius: 12px; padding: 10px 14px; }
+  summary { cursor: pointer; font-size: 14px; color: var(--primary); }
+  .rep { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); margin-top: 8px; font-size: 14px; }
+  .rep small { color: var(--muted); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(80px);
+    background: var(--primary); color: #fff; padding: 12px 20px; border-radius: 99px;
+    transition: transform .3s; font-size: 15px; box-shadow: 0 4px 14px rgba(0,0,0,.2); max-width: 90%;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <h1>☁️ 오늘의 투두</h1>
+    <div class="icons">
+      <button class="icon-btn" id="notiBtn" title="알림 켜기">🔔</button>
+      <button class="icon-btn" id="themeBtn" title="다크모드">🌙</button>
+    </div>
+  </div>
+
+  <div class="datebar">
+    <button id="prev">◀</button>
+    <div class="mid" id="goToday"><b id="dateText"></b><small id="todayTag"></small></div>
+    <button id="next">▶</button>
+  </div>
+
+  <div class="progress"><div id="bar"></div></div>
+  <div class="count" id="count"></div>
+
+  <div class="addbox">
+    <input id="input" type="text" placeholder="할 일을 입력하세요" maxlength="100">
+    <div class="opts">
+      <input id="time" type="time" title="시간 (선택)">
+      <select id="pri">
+        <option value="0">보통</option>
+        <option value="1">⭐ 중요</option>
+      </select>
+      <select id="repeat">
+        <option value="none">반복 없음</option>
+        <option value="daily">매일</option>
+        <option value="weekday">평일</option>
+        <option value="weekend">주말</option>
+        <option value="weekly">매주 이 요일</option>
+      </select>
+    </div>
+    <button class="addbtn" id="addBtn">추가하기</button>
+  </div>
+
+  <div class="filters" id="filters">
+    <button data-f="all" class="on">전체</button>
+    <button data-f="active">진행중</button>
+    <button data-f="done">완료</button>
+  </div>
+
+  <ul id="list"></ul>
+  <button class="clear" id="clearDone">완료한 항목 모두 삭제</button>
+
+  <details>
+    <summary>🔁 반복 할 일 관리</summary>
+    <div id="repList"></div>
+  </details>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  const KEY = "my-todo-v2";
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, "0");
+  const dkey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const fromKey = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+
+  function load() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+    if (!s) {
+      s = { tasks: {}, repeats: [], gen: {}, theme: "light" };
+      try {
+        const old = JSON.parse(localStorage.getItem("my-todo-v1")) || [];
+        if (old.length) s.tasks[dkey(new Date())] = old.map(t => ({ id: t.id, text: t.text, time: "", pri: 0, done: t.done }));
+      } catch (e) {}
+    }
+    return s;
+  }
+  let S = load();
+  let cur = dkey(new Date());
+  let filter = "all";
+  let swReg = null;
+  const notified = {};
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+  function applyRepeats(k) {
+    const dow = fromKey(k).getDay();
+    S.gen[k] = S.gen[k] || [];
+    S.repeats.forEach(r => {
+      if (k < r.start || S.gen[k].includes(r.id)) return;
+      if (r.days.includes(dow)) {
+        (S.tasks[k] = S.tasks[k] || []).push({
+          id: Date.now() + Math.random(), text: r.text, time: r.time, pri: r.pri, done: false, rid: r.id
+        });
+      }
+      S.gen[k].push(r.id);
+    });
+  }
+
+  function toast(msg) {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 3500);
+  }
+
+  function render() {
+    applyRepeats(cur); save();
+    const today = dkey(new Date());
+    $("dateText").textContent = fromKey(cur).toLocaleDateString("ko-KR",
+      { month: "long", day: "numeric", weekday: "long" });
+    $("todayTag").textContent = cur === today ? "오늘" : "오늘로 돌아가기";
+
+    const all = S.tasks[cur] || [];
+    const arr = all.slice().sort((a, b) =>
+      (a.done - b.done) || (b.pri - a.pri) || (a.time || "99:99").localeCompare(b.time || "99:99"));
+    const shown = arr.filter(t => filter === "all" ? true : filter === "done" ? t.done : !t.done);
+
+    const ul = $("list"); ul.innerHTML = "";
+    if (!shown.length) ul.innerHTML = '<div class="empty">할 일이 없어요 ☁️</div>';
+    shown.forEach(t => {
+      const li = document.createElement("li");
+      if (t.done) li.classList.add("done");
+      if (t.pri) li.classList.add("star");
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = t.done;
+      cb.onchange = () => { t.done = cb.checked; save(); render(); };
+
+      const box = document.createElement("div"); box.className = "txt";
+      const sp = document.createElement("span"); sp.textContent = t.text;
+      box.appendChild(sp);
+      if (t.time || t.rid) {
+        const m = document.createElement("div"); m.className = "meta";
+        if (t.time) { const tt = document.createElement("span"); tt.className = "t"; tt.textContent = "⏰ " + t.time; m.appendChild(tt); }
+        if (t.rid) m.appendChild(document.createTextNode("🔁 반복"));
+        box.appendChild(m);
+      }
+
+      const st = document.createElement("button");
+      st.className = "starbtn" + (t.pri ? " on" : ""); st.textContent = "★";
+      st.onclick = () => { t.pri = t.pri ? 0 : 1; save(); render(); };
+
+      const del = document.createElement("button");
+      del.className = "del"; del.textContent = "×";
+      del.onclick = () => { S.tasks[cur] = S.tasks[cur].filter(x => x !== t); save(); render(); };
+
+      li.append(cb, box, st, del);
+      ul.appendChild(li);
+    });
+
+    const done = all.filter(t => t.done).length;
+    const pct = all.length ? Math.round(done / all.length * 100) : 0;
+    $("bar").style.width = pct + "%";
+    $("count").textContent = `${done} / ${all.length} 완료 (${pct}%)`;
+    renderRepeats();
+  }
+
+  function renderRepeats() {
+    const box = $("repList"); box.innerHTML = "";
+    if (!S.repeats.length) { box.innerHTML = '<div class="rep"><small>등록된 반복 할 일이 없어요</small></div>'; return; }
+    S.repeats.forEach(r => {
+      const row = document.createElement("div"); row.className = "rep";
+      const info = document.createElement("div");
+      info.textContent = r.text + " ";
+      const sm = document.createElement("small");
+      sm.textContent = `· ${r.label}${r.time ? " · " + r.time : ""}`;
+      info.appendChild(sm);
+      const del = document.createElement("button"); del.className = "del"; del.textContent = "×";
+      del.onclick = () => {
+        S.repeats = S.repeats.filter(x => x.id !== r.id);
+        const today = dkey(new Date());
+        Object.keys(S.tasks).forEach(k => {
+          if (k >= today) S.tasks[k] = S.tasks[k].filter(t => !(t.rid === r.id && !t.done));
+        });
+        save(); render();
+      };
+      row.append(info, del); box.appendChild(row);
+    });
+  }
+
+  function addTodo() {
+    const text = $("input").value.trim();
+    if (!text) return;
+    const time = $("time").value;
+    const pri = Number($("pri").value);
+    const rep = $("repeat").value;
+
+    if (rep === "none") {
+      (S.tasks[cur] = S.tasks[cur] || []).push({ id: Date.now(), text, time, pri, done: false });
+    } else {
+      const dow = fromKey(cur).getDay();
+      const map = {
+        daily: [[0, 1, 2, 3, 4, 5, 6], "매일"],
+        weekday: [[1, 2, 3, 4, 5], "평일"],
+        weekend: [[0, 6], "주말"],
+        weekly: [[dow], "매주 " + "일월화수목금토"[dow]]
+      };
+      S.repeats.push({ id: Date.now(), text, time, pri, days: map[rep][0], label: map[rep][1], start: cur });
+      toast("반복 할 일이 등록됐어요 (해당 요일에 자동으로 나타나요)");
+    }
+    $("input").value = ""; $("time").value = ""; $("pri").value = "0"; $("repeat").value = "none";
+    save(); render();
+  }
+
+  function moveDay(n) {
+    const d = fromKey(cur); d.setDate(d.getDate() + n); cur = dkey(d); render();
+  }
+
+  function notify(t) {
+    toast("⏰ " + t.time + "  " + t.text);
+    if ("Notification" in window && Notification.permission === "granted") {
+      const opt = { body: t.text, icon: "icon.svg" };
+      try {
+        if (swReg) swReg.showNotification("오늘의 투두", opt);
+        else new Notification("오늘의 투두", opt);
+      } catch (e) {}
+    }
+  }
+  function checkTimes() {
+    const now = new Date(), k = dkey(now);
+    const hm = pad(now.getHours()) + ":" + pad(now.getMinutes());
+    applyRepeats(k);
+    (S.tasks[k] || []).forEach(t => {
+      if (!t.done && t.time === hm && !notified[t.id]) { notified[t.id] = 1; notify(t); }
+    });
+  }
+  setInterval(checkTimes, 15000);
+
+  function updateNotiBtn() {
+    const ok = "Notification" in window && Notification.permission === "granted";
+    $("notiBtn").textContent = ok ? "🔔" : "🔕";
+  }
+  $("notiBtn").onclick = () => {
+    if (!("Notification" in window)) return toast("이 브라우저는 알림을 지원하지 않아요");
+    Notification.requestPermission().then(p => {
+      updateNotiBtn();
+      toast(p === "granted" ? "알림이 켜졌어요 🔔" : "알림이 꺼져 있어요 (브라우저 설정에서 허용해 주세요)");
+    });
+  };
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = S.theme;
+    $("themeBtn").textContent = S.theme === "dark" ? "☀️" : "🌙";
+  }
+  $("themeBtn").onclick = () => { S.theme = S.theme === "dark" ? "light" : "dark"; save(); applyTheme(); };
+
+  $("addBtn").onclick = addTodo;
+  $("input").addEventListener("keydown", e => { if (e.key === "Enter") addTodo(); });
+  $("clearDone").onclick = () => { S.tasks[cur] = (S.tasks[cur] || []).filter(t => !t.done); save(); render(); };
+  $("prev").onclick = () => moveDay(-1);
+  $("next").onclick = () => moveDay(1);
+  $("goToday").onclick = () => { cur = dkey(new Date()); render(); };
+  $("filters").addEventListener("click", e => {
+    if (!e.target.dataset.f) return;
+    filter = e.target.dataset.f;
+    document.querySelectorAll("#filters button").forEach(b => b.classList.toggle("on", b === e.target));
+    render();
+  });
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").then(r => { swReg = r; }).catch(() => {});
+  }
+
+  applyTheme(); updateNotiBtn(); render(); checkTimes();
+</script>
+</body>
+</html>
