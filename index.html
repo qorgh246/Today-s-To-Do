@@ -96,6 +96,11 @@
   .rep { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); margin-top: 8px; font-size: 14px; }
   .rep small { color: var(--muted); }
 
+  .sync { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 10px; padding: 8px 12px; background: var(--primary-soft); border-radius: 12px;
+    font-size: 13px; color: var(--text); }
+  .sync button { border: 0; background: var(--primary); color: #fff; padding: 6px 12px;
+    border-radius: 99px; font-size: 13px; cursor: pointer; white-space: nowrap; }
   .footer { margin-top: 28px; text-align: center; font-size: 12px; color: var(--muted); line-height: 1.7; }
   .footer a { color: var(--primary); text-decoration: none; }
 
@@ -115,6 +120,11 @@
       <button class="icon-btn" id="notiBtn" title="알림 켜기">🔔</button>
       <button class="icon-btn" id="themeBtn" title="다크모드">🌙</button>
     </div>
+  </div>
+
+  <div class="sync" id="syncBar">
+    <span id="syncText">동기화 준비 중…</span>
+    <button id="syncBtn" type="button" hidden></button>
   </div>
 
   <div class="datebar">
@@ -191,8 +201,15 @@
   let swReg = null;
   const notified = {};
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+  // 실제로 내용이 바뀐 경우에만 commit (기기 저장 + 클라우드 동기화)
+  const commit = () => {
+    S.updatedAt = Date.now();
+    save();
+    if (window.onTodoSaved) window.onTodoSaved();
+  };
 
   function applyRepeats(k) {
+    let changed = false;
     const dow = fromKey(k).getDay();
     S.gen[k] = S.gen[k] || [];
     S.repeats.forEach(r => {
@@ -203,7 +220,9 @@
         });
       }
       S.gen[k].push(r.id);
+      changed = true;
     });
+    return changed;
   }
 
   function toast(msg) {
@@ -212,7 +231,7 @@
   }
 
   function render() {
-    applyRepeats(cur); save();
+    if (applyRepeats(cur)) commit();
     const today = dkey(new Date());
     $("dateText").textContent = fromKey(cur).toLocaleDateString("ko-KR",
       { month: "long", day: "numeric", weekday: "long" });
@@ -232,7 +251,7 @@
 
       const cb = document.createElement("input");
       cb.type = "checkbox"; cb.checked = t.done;
-      cb.onchange = () => { t.done = cb.checked; save(); render(); };
+      cb.onchange = () => { t.done = cb.checked; commit(); render(); };
 
       const box = document.createElement("div"); box.className = "txt";
       const sp = document.createElement("span"); sp.textContent = t.text;
@@ -246,11 +265,11 @@
 
       const st = document.createElement("button");
       st.className = "starbtn" + (t.pri ? " on" : ""); st.textContent = "★";
-      st.onclick = () => { t.pri = t.pri ? 0 : 1; save(); render(); };
+      st.onclick = () => { t.pri = t.pri ? 0 : 1; commit(); render(); };
 
       const del = document.createElement("button");
       del.className = "del"; del.textContent = "×";
-      del.onclick = () => { S.tasks[cur] = S.tasks[cur].filter(x => x !== t); save(); render(); };
+      del.onclick = () => { S.tasks[cur] = S.tasks[cur].filter(x => x !== t); commit(); render(); };
 
       li.append(cb, box, st, del);
       ul.appendChild(li);
@@ -280,7 +299,7 @@
         Object.keys(S.tasks).forEach(k => {
           if (k >= today) S.tasks[k] = S.tasks[k].filter(t => !(t.rid === r.id && !t.done));
         });
-        save(); render();
+        commit(); render();
       };
       row.append(info, del); box.appendChild(row);
     });
@@ -307,7 +326,7 @@
       toast("반복 할 일이 등록됐어요 (해당 요일에 자동으로 나타나요)");
     }
     $("input").value = ""; $("time").value = ""; $("pri").value = "0"; $("repeat").value = "none";
-    save(); render();
+    commit(); render();
   }
 
   function moveDay(n) {
@@ -327,7 +346,7 @@
   function checkTimes() {
     const now = new Date(), k = dkey(now);
     const hm = pad(now.getHours()) + ":" + pad(now.getMinutes());
-    applyRepeats(k);
+    if (applyRepeats(k)) { commit(); if (k === cur) render(); }
     (S.tasks[k] || []).forEach(t => {
       if (!t.done && t.time === hm && !notified[t.id]) { notified[t.id] = 1; notify(t); }
     });
@@ -350,11 +369,11 @@
     document.documentElement.dataset.theme = S.theme;
     $("themeBtn").textContent = S.theme === "dark" ? "☀️" : "🌙";
   }
-  $("themeBtn").onclick = () => { S.theme = S.theme === "dark" ? "light" : "dark"; save(); applyTheme(); };
+  $("themeBtn").onclick = () => { S.theme = S.theme === "dark" ? "light" : "dark"; commit(); applyTheme(); };
 
   $("addBtn").onclick = addTodo;
   $("input").addEventListener("keydown", e => { if (e.key === "Enter") addTodo(); });
-  $("clearDone").onclick = () => { S.tasks[cur] = (S.tasks[cur] || []).filter(t => !t.done); save(); render(); };
+  $("clearDone").onclick = () => { S.tasks[cur] = (S.tasks[cur] || []).filter(t => !t.done); commit(); render(); };
   $("prev").onclick = () => moveDay(-1);
   $("next").onclick = () => moveDay(1);
   $("goToday").onclick = () => { cur = dkey(new Date()); render(); };
@@ -369,7 +388,155 @@
     navigator.serviceWorker.register("sw.js").then(r => { swReg = r; }).catch(() => {});
   }
 
+  window.todoApp = {
+    getState: () => S,
+    setState: (s, c) => {
+      S = Object.assign({ tasks: {}, repeats: [], gen: {}, theme: "light" }, s);
+      if (c) commit(); else save();
+      applyTheme(); render();
+    },
+    reset: () => {
+      S = { tasks: {}, repeats: [], gen: {}, theme: S.theme };
+      save(); render();
+    }
+  };
+
   applyTheme(); updateNotiBtn(); render(); checkTimes();
+</script>
+
+<script type="module">
+  const cfg = {
+    apiKey: "AIzaSyAryBUni5HvVH2Dws-2DdAGQBOi00tXYjk",
+    authDomain: "notepad-adad8.firebaseapp.com",
+    projectId: "notepad-adad8",
+    storageBucket: "notepad-adad8.firebasestorage.app",
+    messagingSenderId: "842103466056",
+    appId: "1:842103466056:web:c6798f9542881bb84b907d"
+  };
+  const V = "10.12.2";
+  const text = document.getElementById("syncText");
+  const btn = document.getElementById("syncBtn");
+  const setText = (t) => { text.textContent = t; };
+  const setBtn = (label, fn) => { btn.hidden = !label; btn.textContent = label || ""; btn.onclick = fn; };
+
+  try {
+    const [{ initializeApp }, A, F] = await Promise.all([
+      import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`),
+      import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`),
+      import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`)
+    ]);
+
+    const app = initializeApp(cfg);
+    const auth = A.getAuth(app);
+    const db = F.getFirestore(app);
+    const bridge = window.todoApp;
+    const SYNC_KEY = "todo-synced-uid";
+    let user = null, unsub = null, timer = null;
+
+    const hasData = (st) =>
+      Object.values(st.tasks || {}).some(a => a.length) || (st.repeats || []).length > 0;
+
+    function mergeStates(local, remote) {
+      const out = JSON.parse(JSON.stringify(remote));
+      out.tasks = out.tasks || {}; out.repeats = out.repeats || []; out.gen = out.gen || {};
+      Object.keys(local.tasks || {}).forEach(k => {
+        const arr = out.tasks[k] = out.tasks[k] || [];
+        const ids = new Set(arr.map(t => t.id));
+        local.tasks[k].forEach(t => { if (!ids.has(t.id)) arr.push(t); });
+      });
+      const rids = new Set(out.repeats.map(r => r.id));
+      (local.repeats || []).forEach(r => { if (!rids.has(r.id)) out.repeats.push(r); });
+      Object.keys(local.gen || {}).forEach(k => {
+        out.gen[k] = Array.from(new Set([...(out.gen[k] || []), ...local.gen[k]]));
+      });
+      return out;
+    }
+
+    async function upload() {
+      if (!user) return;
+      const st = bridge.getState();
+      try {
+        await F.setDoc(F.doc(db, "todoData", user.uid), {
+          data: JSON.stringify(st),
+          updatedAt: st.updatedAt || Date.now()
+        });
+        setText("✅ " + (user.displayName || user.email) + " · 동기화됨");
+      } catch (e) {
+        console.error(e);
+        setText("⚠️ 동기화 실패 (이 기기에는 저장돼요) · " + (e.code || ""));
+      }
+    }
+
+    window.onTodoSaved = () => {
+      if (!user) return;
+      clearTimeout(timer);
+      timer = setTimeout(upload, 700);
+    };
+
+    function startSync(u) {
+      setText("동기화 중…");
+      unsub = F.onSnapshot(F.doc(db, "todoData", u.uid), (snap) => {
+        if (snap.metadata.hasPendingWrites) return;
+        const local = bridge.getState();
+        if (!snap.exists()) {
+          localStorage.setItem(SYNC_KEY, u.uid);
+          if (!local.updatedAt) local.updatedAt = Date.now();
+          upload();
+          return;
+        }
+        let remote;
+        try { remote = JSON.parse(snap.data().data); } catch (e) { return; }
+        const synced = localStorage.getItem(SYNC_KEY) === u.uid;
+        if (!synced && hasData(local)) {
+          localStorage.setItem(SYNC_KEY, u.uid);
+          bridge.setState(mergeStates(local, remote), true);
+          return;
+        }
+        localStorage.setItem(SYNC_KEY, u.uid);
+        if ((snap.data().updatedAt || 0) > (local.updatedAt || 0)) bridge.setState(remote, false);
+        setText("✅ " + (u.displayName || u.email) + " · 동기화됨");
+      }, (err) => {
+        console.error(err);
+        setText("⚠️ 동기화 오류 · " + (err.code || ""));
+      });
+    }
+
+    async function login() {
+      const provider = new A.GoogleAuthProvider();
+      try {
+        await A.signInWithPopup(auth, provider);
+      } catch (e) {
+        if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+          A.signInWithRedirect(auth, provider);
+        } else {
+          setText("로그인 실패 · " + (e.code || e.message));
+        }
+      }
+    }
+
+    async function logout() {
+      if (!confirm("로그아웃하면 이 기기의 목록이 비워져요. 클라우드에는 그대로 남아 있어요. 계속할까요?")) return;
+      clearTimeout(timer);
+      await A.signOut(auth);
+      localStorage.removeItem(SYNC_KEY);
+      bridge.reset();
+    }
+
+    A.onAuthStateChanged(auth, (u) => {
+      user = u;
+      if (unsub) { unsub(); unsub = null; }
+      if (!u) {
+        setText("로그인하면 폰과 PC가 같은 목록을 써요");
+        setBtn("구글 로그인", login);
+        return;
+      }
+      setBtn("로그아웃", logout);
+      startSync(u);
+    });
+  } catch (e) {
+    console.error(e);
+    setText("오프라인이에요. 할 일은 이 기기에 정상 저장돼요");
+  }
 </script>
 </body>
 </html>
