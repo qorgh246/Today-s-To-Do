@@ -263,6 +263,8 @@
     $("selAll").hidden = $("selDel").hidden = !selecting;
     $("selDel").textContent = `${selected.size}개 삭제하기`;
 
+    $("selAll").textContent = allSelected() ? "모두 해제" : "모두 선택";
+
     const ul = $("list"); ul.innerHTML = "";
     if (!shown.length) ul.innerHTML = '<div class="empty">할 일이 없어요 ☁️</div>';
     shown.forEach(t => {
@@ -362,6 +364,7 @@
     const d = fromKey(cur); d.setDate(d.getDate() + n); cur = dkey(d); endSelect(); render();
   }
 
+  function allSelected() { return shownIds.length > 0 && shownIds.every(id => selected.has(id)); }
   function endSelect() { selecting = false; selected.clear(); }
   function removeWhere(match, label) {
     const list = S.tasks[cur] || [];
@@ -383,7 +386,11 @@
   $("input").addEventListener("keydown", e => { if (e.key === "Enter") addTodo(); });
   $("selDel").onclick = () => removeWhere(t => selected.has(t.id), "선택한 항목");
   $("selBtn").onclick = () => { const on = !selecting; endSelect(); selecting = on; render(); };
-  $("selAll").onclick = () => { shownIds.forEach(id => selected.add(id)); render(); };
+  $("selAll").onclick = () => {
+    const every = allSelected();
+    shownIds.forEach(id => every ? selected.delete(id) : selected.add(id));
+    render();
+  };
   $("prev").onclick = () => moveDay(-1);
   $("next").onclick = () => moveDay(1);
   $("goToday").onclick = () => { cur = dkey(new Date()); endSelect(); render(); };
