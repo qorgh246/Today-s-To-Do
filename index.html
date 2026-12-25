@@ -124,7 +124,6 @@
   <div class="top">
     <h1>☁️ 오늘의 투두</h1>
     <div class="icons">
-      <button class="icon-btn" id="notiBtn" title="알림 켜기">🔔</button>
       <button class="icon-btn" id="themeBtn" title="다크모드">🌙</button>
     </div>
   </div>
@@ -214,11 +213,6 @@
   let cur = dkey(new Date());
   let filter = "all";
   let swReg = null;
-  const NKEY = "todo-notified", MKEY = "todo-muted";
-  let notified = {};
-  try { notified = JSON.parse(localStorage.getItem(NKEY)) || {}; } catch (e) {}
-  let muted = false;
-  try { muted = localStorage.getItem(MKEY) === "1"; } catch (e) {}
   let selecting = false;
   const selected = new Set();
   let shownIds = [];
@@ -379,60 +373,6 @@
     toast(`${n}개를 삭제했어요`);
   }
 
-  const allowed = () => "Notification" in window && Notification.permission === "granted";
-  async function popup(body, tag) {
-    const opt = { body, tag, icon: "icon.svg", vibrate: [200, 100, 200] };
-    try {
-      const reg = swReg || ("serviceWorker" in navigator && await navigator.serviceWorker.getRegistration());
-      if (reg && reg.active) await reg.showNotification("오늘의 투두", opt);
-      else new Notification("오늘의 투두", opt);
-    } catch (e) { toast("팝업 알림을 띄우지 못했어요. sw.js 파일을 확인해 주세요"); }
-  }
-  function checkTimes() {
-    const now = new Date(), k = dkey(now);
-    const mins = now.getHours() * 60 + now.getMinutes();
-    if (applyRepeats(k)) { commit(); if (k === cur) render(); }
-    (S.tasks[k] || []).forEach(t => {
-      if (t.done || !t.time) return;
-      const [h, m] = t.time.split(":").map(Number);
-      const late = mins - (h * 60 + m);
-      const id = `${k}|${t.rid ? "r" + t.rid : t.id}|${t.time}`;
-      if (late < 0 || late > 10 || notified[id]) return;
-      notified[id] = 1;
-      try { localStorage.setItem(NKEY, JSON.stringify(notified)); } catch (e) {}
-      toast("⏰ " + t.time + "  " + t.text);
-      if (!muted && allowed()) popup(t.time + "  " + t.text, id);
-    });
-  }
-  setInterval(checkTimes, 15000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkTimes(); });
-
-  function updateNotiBtn() {
-    const on = allowed() && !muted;
-    $("notiBtn").textContent = on ? "🔔" : "🔕";
-    $("notiBtn").title = on ? "무음으로 바꾸기" : "알림 켜기";
-  }
-  function setMuted(v) {
-    muted = v;
-    try { localStorage.setItem(MKEY, v ? "1" : "0"); } catch (e) {}
-    updateNotiBtn();
-    if (window.syncPush) window.syncPush();
-  }
-  $("notiBtn").onclick = async () => {
-    if (!("Notification" in window)) return toast("이 브라우저는 알림을 지원하지 않아요 (아이폰은 홈 화면에 추가 후 실행)");
-    if (allowed()) {
-      setMuted(!muted);
-      return toast(muted ? "무음으로 바꿨어요 🔕" : "알림을 켰어요 🔔");
-    }
-    if (await Notification.requestPermission() !== "granted") {
-      updateNotiBtn();
-      return toast("브라우저 설정에서 알림을 허용해 주세요");
-    }
-    setMuted(false);
-    toast("알림이 켜졌어요 🔔");
-    popup("팝업 알림이 이렇게 표시돼요", "test");
-  };
-
   function applyTheme() {
     document.documentElement.dataset.theme = S.theme;
     $("themeBtn").textContent = S.theme === "dark" ? "☀️" : "🌙";
@@ -472,7 +412,7 @@
     }
   };
 
-  applyTheme(); updateNotiBtn(); render(); checkTimes();
+  applyTheme(); render();
 </script>
 
 <script type="module">
@@ -572,30 +512,6 @@
       });
     }
 
-    let M = null, messaging = null;
-    try {
-      M = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-messaging.js`);
-      if (await M.isSupported()) messaging = M.getMessaging(app);
-    } catch (e) { console.error(e); }
-
-    // 이 기기의 푸시 토큰을 저장(알림 켬) 또는 삭제(무음·로그아웃)
-    async function syncPush(off) {
-      if (!user || !messaging || !("Notification" in window) || Notification.permission !== "granted") return;
-      try {
-        const token = await M.getToken(messaging, {
-          vapidKey: "BAvptwlmXDCTV47DLf18s-flGJRGqyKs6rsTaCnkLVoCmNR5rWbJ--lGycqVe5tM5-3OFiqB2srrNl2UkopTnWY",
-          serviceWorkerRegistration: await navigator.serviceWorker.ready
-        });
-        const remove = off || localStorage.getItem("todo-muted") === "1";
-        await F.setDoc(F.doc(db, "pushTokens", user.uid),
-          { tokens: remove ? F.arrayRemove(token) : F.arrayUnion(token) }, { merge: true });
-      } catch (e) {
-        console.error(e);
-        setText("⚠️ 푸시 등록 실패 · " + (e.code || e.message));
-      }
-    }
-    window.syncPush = () => syncPush();
-
     async function login() {
       const provider = new A.GoogleAuthProvider();
       try {
@@ -612,7 +528,6 @@
     async function logout() {
       if (!confirm("로그아웃하면 이 기기의 목록이 비워져요. 클라우드에는 그대로 남아 있어요. 계속할까요?")) return;
       clearTimeout(timer);
-      await syncPush(true);
       await A.signOut(auth);
       localStorage.removeItem(SYNC_KEY);
       bridge.reset();
@@ -628,7 +543,6 @@
       }
       setBtn("로그아웃", logout);
       startSync(u);
-      syncPush();
     });
   } catch (e) {
     console.error(e);
