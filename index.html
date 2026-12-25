@@ -174,12 +174,10 @@
 
   <ul id="list"></ul>
   <div class="bulk">
-    <button type="button" id="selBtn">선택 삭제</button>
+    <button type="button" id="selBtn" class="red">삭제</button>
     <button type="button" id="selAll" hidden>모두 선택</button>
-    <button type="button" id="selDel" class="red" hidden>선택한 항목 삭제</button>
-    <button type="button" id="clearAll" class="red">전체 삭제</button>
+    <button type="button" id="selDel" class="red" hidden>삭제하기</button>
   </div>
-  <button class="clear" id="clearDone">완료한 항목 모두 삭제</button>
 
   <details>
     <summary>🔁 반복 할 일 관리</summary>
@@ -267,10 +265,9 @@
     const shown = arr.filter(t => filter === "all" ? true : filter === "done" ? t.done : !t.done);
 
     shownIds = shown.map(t => t.id);
-    $("selBtn").textContent = selecting ? "취소" : "선택 삭제";
+    $("selBtn").textContent = selecting ? "취소" : "삭제";
     $("selAll").hidden = $("selDel").hidden = !selecting;
-    $("clearAll").hidden = selecting;
-    $("selDel").textContent = `선택한 ${selected.size}개 삭제`;
+    $("selDel").textContent = `${selected.size}개 삭제하기`;
 
     const ul = $("list"); ul.innerHTML = "";
     if (!shown.length) ul.innerHTML = '<div class="empty">할 일이 없어요 ☁️</div>';
@@ -399,7 +396,7 @@
       if (t.done || !t.time) return;
       const [h, m] = t.time.split(":").map(Number);
       const late = mins - (h * 60 + m);
-      const id = `${k}|${t.id}|${t.time}`;
+      const id = `${k}|${t.rid ? "r" + t.rid : t.id}|${t.time}`;
       if (late < 0 || late > 10 || notified[id]) return;
       notified[id] = 1;
       try { localStorage.setItem(NKEY, JSON.stringify(notified)); } catch (e) {}
@@ -419,6 +416,7 @@
     muted = v;
     try { localStorage.setItem(MKEY, v ? "1" : "0"); } catch (e) {}
     updateNotiBtn();
+    if (window.syncPush) window.syncPush();
   }
   $("notiBtn").onclick = async () => {
     if (!("Notification" in window)) return toast("이 브라우저는 알림을 지원하지 않아요 (아이폰은 홈 화면에 추가 후 실행)");
@@ -443,8 +441,6 @@
 
   $("addBtn").onclick = addTodo;
   $("input").addEventListener("keydown", e => { if (e.key === "Enter") addTodo(); });
-  $("clearDone").onclick = () => removeWhere(t => t.done, "완료한 항목");
-  $("clearAll").onclick = () => removeWhere(() => true, "이 날짜의 할 일 전체");
   $("selDel").onclick = () => removeWhere(t => selected.has(t.id), "선택한 항목");
   $("selBtn").onclick = () => { const on = !selecting; endSelect(); selecting = on; render(); };
   $("selAll").onclick = () => { shownIds.forEach(id => selected.add(id)); render(); };
@@ -576,6 +572,30 @@
       });
     }
 
+    let M = null, messaging = null;
+    try {
+      M = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-messaging.js`);
+      if (await M.isSupported()) messaging = M.getMessaging(app);
+    } catch (e) { console.error(e); }
+
+    // 이 기기의 푸시 토큰을 저장(알림 켬) 또는 삭제(무음·로그아웃)
+    async function syncPush(off) {
+      if (!user || !messaging || !("Notification" in window) || Notification.permission !== "granted") return;
+      try {
+        const token = await M.getToken(messaging, {
+          vapidKey: "BAvptwlmXDCTV47DLf18s-flGJRGqyKs6rsTaCnkLVoCmNR5rWbJ--lGycqVe5tM5-3OFiqB2srrNl2UkopTnWY",
+          serviceWorkerRegistration: await navigator.serviceWorker.ready
+        });
+        const remove = off || localStorage.getItem("todo-muted") === "1";
+        await F.setDoc(F.doc(db, "pushTokens", user.uid),
+          { tokens: remove ? F.arrayRemove(token) : F.arrayUnion(token) }, { merge: true });
+      } catch (e) {
+        console.error(e);
+        setText("⚠️ 푸시 등록 실패 · " + (e.code || e.message));
+      }
+    }
+    window.syncPush = () => syncPush();
+
     async function login() {
       const provider = new A.GoogleAuthProvider();
       try {
@@ -592,6 +612,7 @@
     async function logout() {
       if (!confirm("로그아웃하면 이 기기의 목록이 비워져요. 클라우드에는 그대로 남아 있어요. 계속할까요?")) return;
       clearTimeout(timer);
+      await syncPush(true);
       await A.signOut(auth);
       localStorage.removeItem(SYNC_KEY);
       bridge.reset();
@@ -607,6 +628,7 @@
       }
       setBtn("로그아웃", logout);
       startSync(u);
+      syncPush();
     });
   } catch (e) {
     console.error(e);
