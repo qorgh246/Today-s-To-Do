@@ -60,6 +60,13 @@
     flex: 1; min-width: 90px; padding: 9px 8px; font-size: 14px; border: 1px solid var(--line);
     border-radius: 10px; background: var(--bg); color: var(--text);
   }
+  .opts #time { flex: 1 0 100%; width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+  .bulk { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .bulk button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-size: 13px; cursor: pointer; }
+  .bulk .red { color: var(--danger); }
+  .stars { color: var(--star); letter-spacing: 1px; margin-right: 4px; }
+  .starbtn { white-space: nowrap; }
+  .starbtn small { font-size: 12px; }
   .addbtn {
     width: 100%; margin-top: 10px; padding: 11px; border: 0; border-radius: 10px;
     background: var(--primary); color: #fff; font-size: 16px; cursor: pointer;
@@ -142,7 +149,11 @@
       <input id="time" type="time" title="시간 (선택)">
       <select id="pri">
         <option value="0">보통</option>
-        <option value="1">⭐ 중요</option>
+        <option value="1">⭐</option>
+        <option value="2">⭐⭐</option>
+        <option value="3">⭐⭐⭐</option>
+        <option value="4">⭐⭐⭐⭐</option>
+        <option value="5">⭐⭐⭐⭐⭐</option>
       </select>
       <select id="repeat">
         <option value="none">반복 없음</option>
@@ -162,6 +173,12 @@
   </div>
 
   <ul id="list"></ul>
+  <div class="bulk">
+    <button type="button" id="selBtn">선택 삭제</button>
+    <button type="button" id="selAll" hidden>모두 선택</button>
+    <button type="button" id="selDel" class="red" hidden>선택한 항목 삭제</button>
+    <button type="button" id="clearAll" class="red">전체 삭제</button>
+  </div>
   <button class="clear" id="clearDone">완료한 항목 모두 삭제</button>
 
   <details>
@@ -199,7 +216,14 @@
   let cur = dkey(new Date());
   let filter = "all";
   let swReg = null;
-  const notified = {};
+  const NKEY = "todo-notified", MKEY = "todo-muted";
+  let notified = {};
+  try { notified = JSON.parse(localStorage.getItem(NKEY)) || {}; } catch (e) {}
+  let muted = false;
+  try { muted = localStorage.getItem(MKEY) === "1"; } catch (e) {}
+  let selecting = false;
+  const selected = new Set();
+  let shownIds = [];
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
   // 실제로 내용이 바뀐 경우에만 commit (기기 저장 + 클라우드 동기화)
   const commit = () => {
@@ -242,6 +266,12 @@
       (a.done - b.done) || (b.pri - a.pri) || (a.time || "99:99").localeCompare(b.time || "99:99"));
     const shown = arr.filter(t => filter === "all" ? true : filter === "done" ? t.done : !t.done);
 
+    shownIds = shown.map(t => t.id);
+    $("selBtn").textContent = selecting ? "취소" : "선택 삭제";
+    $("selAll").hidden = $("selDel").hidden = !selecting;
+    $("clearAll").hidden = selecting;
+    $("selDel").textContent = `선택한 ${selected.size}개 삭제`;
+
     const ul = $("list"); ul.innerHTML = "";
     if (!shown.length) ul.innerHTML = '<div class="empty">할 일이 없어요 ☁️</div>';
     shown.forEach(t => {
@@ -250,14 +280,20 @@
       if (t.pri) li.classList.add("star");
 
       const cb = document.createElement("input");
-      cb.type = "checkbox"; cb.checked = t.done;
-      cb.onchange = () => { t.done = cb.checked; commit(); render(); };
+      cb.type = "checkbox"; cb.checked = selecting ? selected.has(t.id) : t.done;
+      cb.setAttribute("aria-label", (selecting ? "삭제할 항목 선택: " : "완료: ") + t.text);
+      cb.onchange = () => {
+        if (selecting) { cb.checked ? selected.add(t.id) : selected.delete(t.id); }
+        else { t.done = cb.checked; commit(); }
+        render();
+      };
 
       const box = document.createElement("div"); box.className = "txt";
       const sp = document.createElement("span"); sp.textContent = t.text;
       box.appendChild(sp);
-      if (t.time || t.rid) {
+      if (t.time || t.rid || t.pri) {
         const m = document.createElement("div"); m.className = "meta";
+        if (t.pri) { const ss = document.createElement("span"); ss.className = "stars"; ss.textContent = "★".repeat(t.pri); m.appendChild(ss); }
         if (t.time) { const tt = document.createElement("span"); tt.className = "t"; tt.textContent = "⏰ " + t.time; m.appendChild(tt); }
         if (t.rid) m.appendChild(document.createTextNode("🔁 반복"));
         box.appendChild(m);
@@ -265,7 +301,9 @@
 
       const st = document.createElement("button");
       st.className = "starbtn" + (t.pri ? " on" : ""); st.textContent = "★";
-      st.onclick = () => { t.pri = t.pri ? 0 : 1; commit(); render(); };
+      if (t.pri) { const n = document.createElement("small"); n.textContent = t.pri; st.appendChild(n); }
+      st.title = "누를 때마다 별이 하나씩 늘어요";
+      st.onclick = () => { t.pri = (t.pri + 1) % 6; commit(); render(); };
 
       const del = document.createElement("button");
       del.className = "del"; del.textContent = "×";
@@ -330,39 +368,71 @@
   }
 
   function moveDay(n) {
-    const d = fromKey(cur); d.setDate(d.getDate() + n); cur = dkey(d); render();
+    const d = fromKey(cur); d.setDate(d.getDate() + n); cur = dkey(d); endSelect(); render();
   }
 
-  function notify(t) {
-    toast("⏰ " + t.time + "  " + t.text);
-    if ("Notification" in window && Notification.permission === "granted") {
-      const opt = { body: t.text, icon: "icon.svg" };
-      try {
-        if (swReg) swReg.showNotification("오늘의 투두", opt);
-        else new Notification("오늘의 투두", opt);
-      } catch (e) {}
-    }
+  function endSelect() { selecting = false; selected.clear(); }
+  function removeWhere(match, label) {
+    const list = S.tasks[cur] || [];
+    const n = list.filter(match).length;
+    if (!n) return toast("삭제할 항목이 없어요");
+    if (!confirm(`${label} ${n}개를 삭제할까요?\n삭제하면 되돌릴 수 없어요.`)) return;
+    S.tasks[cur] = (S.tasks[cur] || []).filter(t => !match(t));
+    endSelect(); commit(); render();
+    toast(`${n}개를 삭제했어요`);
+  }
+
+  const allowed = () => "Notification" in window && Notification.permission === "granted";
+  async function popup(body, tag) {
+    const opt = { body, tag, icon: "icon.svg", vibrate: [200, 100, 200] };
+    try {
+      const reg = swReg || ("serviceWorker" in navigator && await navigator.serviceWorker.getRegistration());
+      if (reg && reg.active) await reg.showNotification("오늘의 투두", opt);
+      else new Notification("오늘의 투두", opt);
+    } catch (e) { toast("팝업 알림을 띄우지 못했어요. sw.js 파일을 확인해 주세요"); }
   }
   function checkTimes() {
     const now = new Date(), k = dkey(now);
-    const hm = pad(now.getHours()) + ":" + pad(now.getMinutes());
+    const mins = now.getHours() * 60 + now.getMinutes();
     if (applyRepeats(k)) { commit(); if (k === cur) render(); }
     (S.tasks[k] || []).forEach(t => {
-      if (!t.done && t.time === hm && !notified[t.id]) { notified[t.id] = 1; notify(t); }
+      if (t.done || !t.time) return;
+      const [h, m] = t.time.split(":").map(Number);
+      const late = mins - (h * 60 + m);
+      const id = `${k}|${t.id}|${t.time}`;
+      if (late < 0 || late > 10 || notified[id]) return;
+      notified[id] = 1;
+      try { localStorage.setItem(NKEY, JSON.stringify(notified)); } catch (e) {}
+      toast("⏰ " + t.time + "  " + t.text);
+      if (!muted && allowed()) popup(t.time + "  " + t.text, id);
     });
   }
   setInterval(checkTimes, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkTimes(); });
 
   function updateNotiBtn() {
-    const ok = "Notification" in window && Notification.permission === "granted";
-    $("notiBtn").textContent = ok ? "🔔" : "🔕";
+    const on = allowed() && !muted;
+    $("notiBtn").textContent = on ? "🔔" : "🔕";
+    $("notiBtn").title = on ? "무음으로 바꾸기" : "알림 켜기";
   }
-  $("notiBtn").onclick = () => {
-    if (!("Notification" in window)) return toast("이 브라우저는 알림을 지원하지 않아요");
-    Notification.requestPermission().then(p => {
+  function setMuted(v) {
+    muted = v;
+    try { localStorage.setItem(MKEY, v ? "1" : "0"); } catch (e) {}
+    updateNotiBtn();
+  }
+  $("notiBtn").onclick = async () => {
+    if (!("Notification" in window)) return toast("이 브라우저는 알림을 지원하지 않아요 (아이폰은 홈 화면에 추가 후 실행)");
+    if (allowed()) {
+      setMuted(!muted);
+      return toast(muted ? "무음으로 바꿨어요 🔕" : "알림을 켰어요 🔔");
+    }
+    if (await Notification.requestPermission() !== "granted") {
       updateNotiBtn();
-      toast(p === "granted" ? "알림이 켜졌어요 🔔" : "알림이 꺼져 있어요 (브라우저 설정에서 허용해 주세요)");
-    });
+      return toast("브라우저 설정에서 알림을 허용해 주세요");
+    }
+    setMuted(false);
+    toast("알림이 켜졌어요 🔔");
+    popup("팝업 알림이 이렇게 표시돼요", "test");
   };
 
   function applyTheme() {
@@ -373,13 +443,18 @@
 
   $("addBtn").onclick = addTodo;
   $("input").addEventListener("keydown", e => { if (e.key === "Enter") addTodo(); });
-  $("clearDone").onclick = () => { S.tasks[cur] = (S.tasks[cur] || []).filter(t => !t.done); commit(); render(); };
+  $("clearDone").onclick = () => removeWhere(t => t.done, "완료한 항목");
+  $("clearAll").onclick = () => removeWhere(() => true, "이 날짜의 할 일 전체");
+  $("selDel").onclick = () => removeWhere(t => selected.has(t.id), "선택한 항목");
+  $("selBtn").onclick = () => { const on = !selecting; endSelect(); selecting = on; render(); };
+  $("selAll").onclick = () => { shownIds.forEach(id => selected.add(id)); render(); };
   $("prev").onclick = () => moveDay(-1);
   $("next").onclick = () => moveDay(1);
-  $("goToday").onclick = () => { cur = dkey(new Date()); render(); };
+  $("goToday").onclick = () => { cur = dkey(new Date()); endSelect(); render(); };
   $("filters").addEventListener("click", e => {
     if (!e.target.dataset.f) return;
     filter = e.target.dataset.f;
+    endSelect();
     document.querySelectorAll("#filters button").forEach(b => b.classList.toggle("on", b === e.target));
     render();
   });
